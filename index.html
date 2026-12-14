@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101619">
+<title>60秒 音声タイマー</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101619;color:#f5faf8;font-family:system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(90vw,410px);text-align:center;padding:28px 0;--accent:#8cf3c6}
+h1{font-size:18px;letter-spacing:.07em;margin:0;display:flex;align-items:center;justify-content:center;gap:10px}
+svg{display:block}
+.dial{position:relative;width:min(86vw,360px,52svh);aspect-ratio:1;margin:30px auto;display:grid;place-items:center}
+.dial svg{position:absolute;width:100%;height:100%;inset:0;transform:rotate(-90deg)}
+.center{display:grid;gap:10px;justify-items:center}
+#phase{color:var(--accent);font-weight:600;letter-spacing:.12em}
+#digits{font:600 min(23vw,96px,14svh)/1.1 Arial,sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;padding-right:.055em}
+#hint,p{color:#adbebe;font-size:14px}
+#marks{display:flex;justify-content:space-between;gap:6px;margin:0 auto 32px;width:96%;font:600 15px Arial;color:#a5b8ba}
+#marks span{flex:1;border-top:4px solid #344447;padding-top:10px}
+#marks .done{border-color:var(--accent);color:var(--accent)}
+button{border:0;cursor:pointer;font:inherit;touch-action:manipulation}
+#go{background:var(--accent);color:#10241e;border-radius:20px;width:100%;padding:19px;font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px}
+#go:before{content:'';border:9px solid transparent;border-left:15px solid;border-right:0}
+#go.stop:before{border:0;background:currentColor;width:15px;height:15px;border-radius:3px}
+#go:active{transform:scale(.98)}
+#test{background:none;color:#b7ccc9;padding:16px;display:inline-flex;align-items:center;gap:8px;font-size:14px}
+#test:disabled{opacity:.4}
+p{margin:0;line-height:1.7}
+#warning{color:#ffcf8f}
+</style>
+<main>
+<h1><svg width="25" height="26" viewBox="0 0 25 26" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"><path d="M2 11v4m5-9v14m5-17v20m5-16v12m5-9v6"/></svg>60秒 音声タイマー</h1>
+<div class="dial">
+<svg viewBox="0 0 320 320" fill="none" aria-hidden="true">
+<circle cx="160" cy="160" r="150" stroke="#273538" stroke-width="9"/>
+<circle id="ring" cx="160" cy="160" r="150" stroke="var(--accent)" stroke-width="9" pathLength="60" stroke-dasharray="60" stroke-dashoffset="60" stroke-linecap="round"/>
+<g id="ticks"></g>
+</svg>
+<div class="center"><div id="phase" role="status">待機中</div><div id="digits" role="timer">00:00</div><div id="hint">3秒後に計測開始</div></div>
+</div>
+<div id="marks" aria-label="読み上げ時刻（秒）"></div>
+<button id="go">スタート</button>
+<button id="test"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>音声を確認</button>
+<p id="warning" role="alert"></p>
+<p>10秒ごとに経過時間を読み上げます。<br>計測中はこの画面を開いたままにしてください。</p>
+</main>
+<script>
+const el=id=>document.getElementById(id), go=el('go'),test=el('test'),synth=window.speechSynthesis;
+for(let i=0;i<60;i++){
+ const major=i%10===0;
+ el('ticks').insertAdjacentHTML('beforeend','<path transform="rotate('+i*6+' 160 160)" d="M292 160h'+(major?8:4)+'" stroke="'+(major?'#8cf3c6':'#526467')+'" stroke-width="'+(major?3:1.5)+'"/>')
+ if(major)el('marks').insertAdjacentHTML('beforeend','<span>'+(i+10)+'</span>')
+}
+let active=false,start,last,frame,voiceId=0,lock;
+function speak(words){
+ const id=++voiceId;
+ const fail=()=>{if(id===voiceId)el('warning').textContent='音声を再生できません。端末の日本語音声設定をご確認ください。'};
+ try{
+ synth.cancel();
+ const u=new SpeechSynthesisUtterance(words);
+ u.lang='ja-JP';
+ const ja=synth.getVoices().find(v=>/^ja/i.test(v.lang));
+ if(ja)u.voice=ja;
+ u.onerror=fail;
+ synth.speak(u);
+ }catch{fail()}
+}
+test.onclick=()=>{el('warning').textContent='';speak('10秒')};
+async function stayAwake(){
+ try{
+ const token=await navigator.wakeLock.request('screen');
+ if(active&&!lock)lock=token;else token.release();
+ }catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active){if(lock?.released)lock=null;stayAwake()}});
+function render(t){
+ const prep=t<0,s=Math.floor(Math.max(t,0)),next=(Math.floor(s/10)+1)*10;
+ const write=(id,v)=>{if(el(id).textContent!==v)el(id).textContent=v};
+ write('phase',prep?'開始まで':s===60?'計測終了':active?'計測中':'待機中');
+ write('digits',prep?String(Math.ceil(-t)):s===60?'01:00':'00:'+String(s).padStart(2,'0'));
+ write('hint',prep?'秒':s===60?'60秒経過':active?'次の音声　'+next+'秒':'3秒後に計測開始');
+ el('ring').setAttribute('stroke-dashoffset',60-(prep?-t*20:t));
+ Array.from(el('marks').children).forEach((node,i)=>node.classList.toggle('done',s>=(i+1)*10))
+}
+function controls(){
+ go.textContent=active?'リセット':'スタート';
+ go.classList.toggle('stop',active);test.disabled=active;
+ if(!active){lock?.release();lock=null}
+}
+function tick(){
+ if(!active)return;
+ const t=Math.min(60,(performance.now()-start)/1000);
+ const count=Math.floor(t/10);
+ if(count>last){last=count;speak(count*10+'秒')}
+ render(t);
+ if(t>=60){active=false;controls()}else frame=requestAnimationFrame(tick)
+}
+go.onclick=()=>{
+ el('warning').textContent='';
+ if(active){
+ active=false;cancelAnimationFrame(frame);voiceId++;synth?.cancel();controls();render(0);return
+ }
+ active=true;start=performance.now()+3000;last=0;controls();
+ speak('3秒後に開始します');stayAwake();tick()
+}
+</script>
+</html>
